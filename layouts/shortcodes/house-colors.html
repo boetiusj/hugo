@@ -1,0 +1,283 @@
+{{- /*
+  House Colors prototype widget (client-side demo only).
+  Usage: {{< house-colors >}}
+  - Leads + photos are stored in the visitor's browser (IndexedDB); nothing is sent to a server.
+  - Checkout and email delivery are simulated.
+  - All CSS is scoped under .hc and all IDs are prefixed hc- so it can't collide with site styles/markup.
+*/ -}}
+<style>
+.hc{--hc-green:#224b39;--hc-line:#ccd6cc;color:#1f322a;font:16px/1.5 system-ui,sans-serif;margin:2rem 0}
+.hc *{box-sizing:border-box}
+.hc h2,.hc h3{font-family:Georgia,serif;font-weight:normal;line-height:1.05;margin:0 0 1rem;color:inherit}
+.hc .hc-hero h2{font-size:clamp(2.25rem,6vw,4.5rem);max-width:11ch}
+.hc h3{font-size:2rem}
+.hc p{margin:0 0 1rem}
+.hc .hc-hero{padding:clamp(1.5rem,6vw,5rem);background:#dce9df;border-radius:1rem}
+.hc .hc-hero p{max-width:36ch;font-size:1.15rem}
+.hc .hc-tools{display:flex;justify-content:flex-end;margin-bottom:.75rem}
+.hc button{font:inherit;cursor:pointer;border:1px solid var(--hc-green);padding:.65rem 1rem;border-radius:.45rem;background:var(--hc-green);color:#fff}
+.hc button:disabled{opacity:.6;cursor:wait}
+.hc .hc-quiet{background:#fff;color:var(--hc-green)}
+.hc .hc-link{color:var(--hc-green);background:none;border:none;text-decoration:underline;padding:.3rem 0;text-align:left}
+.hc dialog{width:min(34rem,100% - 1.5rem);max-height:calc(100% - 1.5rem);border:1px solid var(--hc-line);border-radius:1rem;padding:1.5rem;color:#1f322a;font:16px/1.5 system-ui,sans-serif}
+.hc dialog::backdrop{background:#13291f99}
+.hc .hc-bar{display:flex;justify-content:flex-end;margin-bottom:.6rem}
+.hc label{display:block;margin:.7rem 0;font-weight:normal}
+.hc input{font:inherit;border:1px solid #879b8c;border-radius:.35rem;width:100%;padding:.5rem;margin-top:.2rem}
+.hc input[type=checkbox]{width:auto;margin-right:.35rem}
+.hc small,.hc .hc-muted{color:#42574a}
+.hc #hc-error{color:#9a2525}
+.hc #hc-error:empty{display:none}
+.hc #hc-leads{margin-top:2rem;padding:1.5rem;background:#fff;border:1px solid var(--hc-line);border-radius:1rem}
+.hc article{padding:1rem 0;border-top:1px solid var(--hc-line);overflow-wrap:anywhere}
+.hc article img{display:block;max-width:min(100%,16rem);max-height:12rem;margin:.5rem 0;border-radius:.35rem}
+.hc article p{margin:.35rem 0}
+.hc .hc-foot{margin-top:1rem}
+</style>
+
+<div class="hc" data-shortcode="house-colors">
+  <div class="hc-tools"><button type="button" class="hc-quiet" id="hc-view-leads" aria-controls="hc-leads" aria-expanded="false">Demo leads</button></div>
+  <section class="hc-hero">
+    <h2>See your home in a new color.</h2>
+    <p>Upload an exterior photo and request a free watercolor-style color preview of your home.</p>
+    <button type="button" id="hc-open-form">Get my free preview</button>
+  </section>
+  <p class="hc-muted hc-foot">Prototype. Use sample details. Requests and photos stay in this browser, and checkout and email delivery are simulated.</p>
+  <section id="hc-leads" hidden aria-labelledby="hc-lead-heading">
+    <h3 id="hc-lead-heading" tabindex="-1">Demo leads</h3>
+    <label>Search by name, address, or email<input id="hc-search" type="search"></label>
+    <button type="button" id="hc-export" class="hc-quiet">Download lead CSV</button>
+    <p id="hc-lead-status" role="status"></p>
+    <div id="hc-lead-list"></div>
+  </section>
+
+  <dialog id="hc-widget" aria-labelledby="hc-dialog-title">
+    <div class="hc-bar"><button class="hc-quiet" id="hc-close" type="button">Close</button></div>
+    <h3 id="hc-dialog-title" tabindex="-1">Free house color preview</h3>
+    <form id="hc-intake">
+      <label>Name<input name="name" autocomplete="name" required maxlength="120"></label>
+      <label>Property address<input name="address" autocomplete="street-address" required maxlength="250"></label>
+      <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
+      <label>House photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
+      <small>Upload one JPEG, PNG, or WebP exterior photo, up to 10 MB.</small>
+      <label><input name="optIn" type="checkbox">Email me painting tips and offers from Crestwood Painting.</label>
+      <button name="action" value="free">Submit</button><br>
+      <button class="hc-link" name="action" value="paid">Want more options? $12 gets 3 multi-color renderings</button>
+    </form>
+    <div id="hc-confirmation" hidden>
+      <p>We saved your demo request with your house photo.</p>
+      <button type="button" id="hc-upgrade" class="hc-link">Want more options? $12 gets 3 multi-color renderings</button>
+    </div>
+    <div id="hc-checkout" hidden>
+      <p>Traditional, Contemporary, and 3rd Option renderings in one PDF with Sherwin-Williams paint names, numbers, and application notes.</p>
+      <p>Demo checkout. No payment details needed.</p>
+      <button type="button" id="hc-pay">Simulate $12 payment</button>
+      <button type="button" id="hc-back" class="hc-quiet">Back</button>
+    </div>
+    <div id="hc-paid" hidden><p>Your three-rendering demo order is linked to the same photo and contact details.</p></div>
+    <p id="hc-error" role="alert"></p>
+  </dialog>
+</div>
+
+<script>
+(function () {
+  'use strict';
+  const byId = id => document.getElementById('hc-' + id);
+  const widget = byId('widget');
+  const intake = byId('intake');
+  const leadList = byId('lead-list');
+  const leadStatus = byId('lead-status');
+  const titles = {
+    intake: 'Free house color preview',
+    confirmation: 'Your custom sketch will be delivered pronto-fast!',
+    checkout: 'Three color renderings · $12',
+    paid: 'Demo payment confirmed'
+  };
+  let activeLead;
+  let database;
+  let photoUrls = [];
+  let viewVersion = 0;
+  let busy = false;
+
+  function db() {
+    database ??= new Promise((resolve, reject) => {
+      const request = indexedDB.open('crestwood-house-colors-prototype', 1);
+      request.onupgradeneeded = () => request.result.createObjectStore('leads', {keyPath: 'id'});
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    return database;
+  }
+
+  async function leadStore(mode, operation) {
+    const connection = await db();
+    return new Promise((resolve, reject) => {
+      const transaction = connection.transaction('leads', mode);
+      const request = operation(transaction.objectStore('leads'));
+      transaction.oncomplete = () => resolve(request.result);
+      transaction.onabort = () => reject(transaction.error);
+    });
+  }
+
+  function show(section) {
+    Object.keys(titles).forEach(id => { byId(id).hidden = id !== section; });
+    const title = byId('dialog-title');
+    title.textContent = titles[section];
+    byId('error').textContent = '';
+    if (widget.open) title.focus();
+  }
+
+  async function runAction(action) {
+    if (busy) return;
+    busy = true;
+    const buttons = [...widget.querySelectorAll('button')];
+    buttons.forEach(button => { button.disabled = true; });
+    byId('error').textContent = '';
+    try {
+      await action();
+    } catch (error) {
+      byId('error').textContent = error instanceof TypeError
+        ? error.message : 'Could not save the demo request. Check browser storage and try again.';
+    } finally {
+      busy = false;
+      buttons.forEach(button => { button.disabled = false; });
+    }
+  }
+
+  byId('open-form').onclick = () => {
+    activeLead = undefined;
+    intake.reset();
+    show('intake');
+    widget.showModal();
+  };
+  byId('close').onclick = () => widget.close();
+  widget.addEventListener('cancel', event => { if (busy) event.preventDefault(); });
+
+  intake.onsubmit = event => {
+    event.preventDefault();
+    const action = event.submitter?.value ?? 'free';
+    runAction(async () => {
+      const fields = new FormData(intake);
+      const photo = fields.get('photo');
+      const name = fields.get('name').trim();
+      const address = fields.get('address').trim();
+      if (!name || !address) throw new TypeError('Enter your name and property address.');
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || !photo.size || photo.size > 10000000) {
+        throw new TypeError('Choose a JPEG, PNG, or WebP photo up to 10 MB.');
+      }
+      try {
+        const bitmap = await createImageBitmap(photo);
+        bitmap.close();
+      } catch {
+        throw new TypeError('This photo could not be opened. Try another image.');
+      }
+      const lead = {
+        id: crypto.randomUUID(), name, address, email: fields.get('email').trim(),
+        photo, optIn: fields.has('optIn'), created: new Date().toISOString(),
+        free: action === 'free', payment: ''
+      };
+      await leadStore('readwrite', store => store.add(lead));
+      activeLead = lead;
+      show(action === 'free' ? 'confirmation' : 'checkout');
+      refreshLeads();
+    });
+  };
+  byId('upgrade').onclick = () => show('checkout');
+  byId('back').onclick = () => {
+    if (activeLead.free) show('confirmation');
+    else widget.close();
+  };
+  byId('pay').onclick = () => runAction(async () => {
+    const lead = {...activeLead, payment: new Date().toISOString()};
+    await leadStore('readwrite', store => store.put(lead));
+    activeLead = lead;
+    show('paid');
+    refreshLeads();
+  });
+
+  function describe(lead) {
+    const requests = [];
+    if (lead.free) requests.push('Free preview requested');
+    if (lead.payment) requests.push('$12 demo payment confirmed');
+    if (!requests.length) requests.push('Checkout started');
+    return requests.join(' · ');
+  }
+
+  async function refreshLeads() {
+    if (byId('leads').hidden) return;
+    const version = ++viewVersion;
+    try {
+      const leads = await leadStore('readonly', store => store.getAll());
+      if (version !== viewVersion) return;
+      photoUrls.forEach(url => URL.revokeObjectURL(url));
+      photoUrls = [];
+      const search = byId('search').value.trim().toLowerCase();
+      const matches = leads.filter(lead => [lead.name, lead.address, lead.email]
+        .some(value => value.toLowerCase().includes(search)));
+      matches.sort((a, b) => b.created.localeCompare(a.created));
+      leadStatus.textContent = matches.length ? '' : 'No matching demo leads.';
+      byId('export').disabled = !leads.length;
+      leadList.replaceChildren();
+      for (const lead of matches) {
+        const card = document.createElement('article');
+        const name = document.createElement('strong');
+        name.textContent = lead.name;
+        card.append(name);
+        const details = [lead.address, lead.email, describe(lead),
+          'Marketing opt-in ' + (lead.optIn ? 'selected' : 'omitted'),
+          new Date(lead.created).toLocaleString()];
+        for (const value of details) {
+          const line = document.createElement('p');
+          line.textContent = value;
+          card.append(line);
+        }
+        const image = document.createElement('img');
+        image.alt = 'Uploaded house photo';
+        image.loading = 'lazy';
+        image.src = URL.createObjectURL(lead.photo);
+        photoUrls.push(image.src);
+        card.append(image);
+        leadList.append(card);
+      }
+    } catch {
+      leadStatus.textContent = 'Demo leads could not be loaded from browser storage.';
+    }
+  }
+
+  byId('view-leads').onclick = () => {
+    const panel = byId('leads');
+    panel.hidden = !panel.hidden;
+    byId('view-leads').setAttribute('aria-expanded', String(!panel.hidden));
+    if (!panel.hidden) {
+      refreshLeads();
+      byId('lead-heading').focus();
+    }
+  };
+  byId('search').oninput = refreshLeads;
+
+  function csvCell(value) {
+    const plain = String(value);
+    const safe = /^[\s]*[=+\-@]/.test(plain) ? "'" + plain : plain;
+    return '"' + safe.replaceAll('"', '""') + '"';
+  }
+
+  byId('export').onclick = async () => {
+    try {
+      const leads = await leadStore('readonly', store => store.getAll());
+      const rows = [['Name', 'Address', 'Email', 'Created', 'Free request', 'Demo payment', 'Marketing opt-in']];
+      for (const lead of leads) {
+        rows.push([lead.name, lead.address, lead.email, lead.created, lead.free, lead.payment, lead.optIn]);
+      }
+      const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
+      const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = 'house-colors-demo-leads.csv';
+      link.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch {
+      leadStatus.textContent = 'The CSV could not be exported.';
+    }
+  };
+})();
+</script>

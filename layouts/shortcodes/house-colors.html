@@ -28,6 +28,12 @@
 .hc small,.hc .hc-muted{color:#42574a}
 .hc #hc-error{color:#9a2525}
 .hc #hc-error:empty{display:none}
+.hc .hc-photo-status{display:block;margin-top:.25rem}
+.hc .hc-photo-status:empty{display:none}
+.hc .hc-photo-status.hc-bad{color:#9a2525}
+.hc .hc-preview{display:flex;align-items:flex-end;gap:.75rem;flex-wrap:wrap;margin:.6rem 0}
+.hc .hc-preview[hidden]{display:none}
+.hc .hc-preview canvas{display:block;max-width:min(100%,18rem);max-height:14rem;width:auto;height:auto;border-radius:.35rem;border:1px solid var(--hc-line)}
 .hc #hc-leads{margin-top:2rem;padding:1.5rem;background:#fff;border:1px solid var(--hc-line);border-radius:1rem}
 .hc article{padding:1rem 0;border-top:1px solid var(--hc-line);overflow-wrap:anywhere}
 .hc article img{display:block;max-width:min(100%,16rem);max-height:12rem;margin:.5rem 0;border-radius:.35rem}
@@ -59,7 +65,12 @@
       <label>Property address<input name="address" autocomplete="street-address" required maxlength="250"></label>
       <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
       <label>House photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
-      <small>Upload one JPEG, PNG, or WebP exterior photo, up to 10 MB.</small>
+      <small>Upload one JPEG, PNG, or WebP exterior photo, up to 25 MB. We'll shrink it automatically.</small>
+      <small id="hc-photo-status" class="hc-photo-status" role="status"></small>
+      <div id="hc-preview" class="hc-preview" hidden>
+        <canvas id="hc-preview-canvas" aria-label="Preview of your house photo" role="img"></canvas>
+        <button type="button" class="hc-quiet" id="hc-rotate" aria-label="Rotate photo 90 degrees clockwise">⟳ Rotate</button>
+      </div>
       <label><input name="optIn" type="checkbox">Email me painting tips and offers from Crestwood Painting.</label>
       <button name="action" value="free">Submit</button><br>
       <button class="hc-link" name="action" value="paid">Want more options? $12 gets 3 multi-color renderings</button>
@@ -144,8 +155,130 @@
     }
   }
 
+  // ---- Photo handling ---------------------------------------------------
+  // On file pick: decode once (EXIF orientation applied), reject photos under
+  // MIN_EDGE px, show a preview with a Rotate button, and start shrinking in
+  // the background: resize to MAX_EDGE px on the long side and re-encode as
+  // WebP (JPEG where the browser can't encode WebP, e.g. Safari). Re-encoding
+  // also strips EXIF, including GPS location. Rotating restarts the shrink.
+  const MAX_EDGE = 2000;
+  const MIN_EDGE = 800;
+  const PREVIEW_EDGE = 600;
+  const MAX_UPLOAD = 25 * 1024 * 1024;
+  const TYPES = ['image/jpeg', 'image/png', 'image/webp'];
+  const photoInput = intake.elements.photo;
+  const photoStatus = byId('photo-status');
+  const preview = byId('preview');
+  const previewCanvas = byId('preview-canvas');
+  let current; // {file, rotation, bitmap: Promise, result: Promise}
+
+  const formatSize = bytes => bytes >= 1048576
+    ? (bytes / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(bytes / 1024)) + ' KB';
+
+  function setPhotoStatus(text, bad) {
+    photoStatus.textContent = text;
+    photoStatus.classList.toggle('hc-bad', !!bad);
+  }
+
+  async function decode(file) {
+    let bitmap;
+    try {
+      bitmap = await createImageBitmap(file, {imageOrientation: 'from-image'});
+    } catch {
+      throw new TypeError('This photo could not be opened. Try another image.');
+    }
+    if (Math.max(bitmap.width, bitmap.height) < MIN_EDGE) {
+      bitmap.close();
+      throw new TypeError('This photo is too small (' + bitmap.width + '×' + bitmap.height
+        + '). Please use a photo at least ' + MIN_EDGE + ' pixels wide.');
+    }
+    return bitmap;
+  }
+
+  // Draw bitmap scaled to fit maxEdge, rotated clockwise by rotation degrees.
+  function draw(canvas, bitmap, rotation, maxEdge) {
+    const scale = Math.min(1, maxEdge / Math.max(bitmap.width, bitmap.height));
+    const w = Math.round(bitmap.width * scale);
+    const h = Math.round(bitmap.height * scale);
+    const sideways = rotation % 180 !== 0;
+    canvas.width = sideways ? h : w;
+    canvas.height = sideways ? w : h;
+    const ctx = canvas.getContext('2d');
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate(rotation * Math.PI / 180);
+    ctx.drawImage(bitmap, -w / 2, -h / 2, w, h);
+    return canvas;
+  }
+
+  const toBlob = (canvas, type, quality) =>
+    new Promise(resolve => canvas.toBlob(resolve, type, quality));
+
+  async function encode(bitmap, rotation) {
+    const canvas = draw(document.createElement('canvas'), bitmap, rotation, MAX_EDGE);
+    let blob = await toBlob(canvas, 'image/webp', 0.8);
+    if (!blob || blob.type !== 'image/webp') blob = await toBlob(canvas, 'image/jpeg', 0.82);
+    if (!blob) throw new TypeError('This photo could not be processed. Try another image.');
+    const ext = blob.type === 'image/webp' ? 'webp' : 'jpg';
+    return new File([blob], 'house-photo.' + ext, {type: blob.type});
+  }
+
+  // (Re)start the shrink for the current file + rotation, with status updates.
+  function startEncode(state) {
+    const rotation = state.rotation;
+    const isLatest = () => current === state && state.rotation === rotation;
+    state.result = state.bitmap.then(bitmap => encode(bitmap, rotation));
+    state.result.then(small => {
+      if (isLatest()) setPhotoStatus('Photo ready: ' + formatSize(state.file.size) + ' → ' + formatSize(small.size));
+    }, error => {
+      if (isLatest()) setPhotoStatus(error instanceof TypeError ? error.message : 'This photo could not be processed.', true);
+    });
+    state.result.catch(() => {});
+    if (isLatest()) setPhotoStatus('Optimizing photo…');
+  }
+
+  function clearPhoto() {
+    current?.bitmap.then(bitmap => bitmap.close(), () => {});
+    current = undefined;
+    preview.hidden = true;
+    setPhotoStatus('');
+  }
+
+  function preparePhoto(file) {
+    clearPhoto();
+    const state = {file, rotation: 0, bitmap: decode(file)};
+    current = state;
+    startEncode(state);
+    state.bitmap.then(bitmap => {
+      if (current !== state) return;
+      draw(previewCanvas, bitmap, 0, PREVIEW_EDGE);
+      preview.hidden = false;
+    }, () => {});
+    return state;
+  }
+
+  photoInput.addEventListener('change', () => {
+    clearPhoto();
+    const file = photoInput.files[0];
+    if (!file) return;
+    if (!TYPES.includes(file.type) || file.size > MAX_UPLOAD) {
+      setPhotoStatus('Choose a JPEG, PNG, or WebP photo up to 25 MB.', true);
+      return;
+    }
+    preparePhoto(file);
+  });
+
+  byId('rotate').onclick = async () => {
+    const state = current;
+    if (!state) return;
+    state.rotation = (state.rotation + 90) % 360;
+    startEncode(state);
+    const bitmap = await state.bitmap;
+    if (current === state) draw(previewCanvas, bitmap, state.rotation, PREVIEW_EDGE);
+  };
+
   byId('open-form').onclick = () => {
     activeLead = undefined;
+    clearPhoto();
     intake.reset();
     show('intake');
     widget.showModal();
@@ -158,22 +291,18 @@
     const action = event.submitter?.value ?? 'free';
     runAction(async () => {
       const fields = new FormData(intake);
-      const photo = fields.get('photo');
+      const original = fields.get('photo');
       const name = fields.get('name').trim();
       const address = fields.get('address').trim();
       if (!name || !address) throw new TypeError('Enter your name and property address.');
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || !photo.size || photo.size > 10000000) {
-        throw new TypeError('Choose a JPEG, PNG, or WebP photo up to 10 MB.');
+      if (!TYPES.includes(original.type) || !original.size || original.size > MAX_UPLOAD) {
+        throw new TypeError('Choose a JPEG, PNG, or WebP photo up to 25 MB.');
       }
-      try {
-        const bitmap = await createImageBitmap(photo);
-        bitmap.close();
-      } catch {
-        throw new TypeError('This photo could not be opened. Try another image.');
-      }
+      const state = current?.file === original ? current : preparePhoto(original);
+      const photo = await state.result;
       const lead = {
         id: crypto.randomUUID(), name, address, email: fields.get('email').trim(),
-        photo, optIn: fields.has('optIn'), created: new Date().toISOString(),
+        photo, originalSize: original.size, optIn: fields.has('optIn'), created: new Date().toISOString(),
         free: action === 'free', payment: ''
       };
       await leadStore('readwrite', store => store.add(lead));
@@ -225,6 +354,8 @@
         card.append(name);
         const details = [lead.address, lead.email, describe(lead),
           'Marketing opt-in ' + (lead.optIn ? 'selected' : 'omitted'),
+          'Photo ' + (lead.originalSize ? formatSize(lead.originalSize) + ' → ' : '') + formatSize(lead.photo.size)
+            + ' (' + lead.photo.type.replace('image/', '').toUpperCase() + ')',
           new Date(lead.created).toLocaleString()];
         for (const value of details) {
           const line = document.createElement('p');

@@ -21,7 +21,7 @@ function renderingPrompt(assignments) {
 
 async function editImage(source, size, prompt, type = 'image/jpeg') {
   const data = new FormData();
-  data.set('model', 'gpt-image-1.5');
+  data.set('model', 'gpt-image-2.6-flare');
   data.set('image', new Blob([source], { type }), 'house.' + type.split('/')[1]);
   data.set('prompt', prompt);
   data.set('size', size);

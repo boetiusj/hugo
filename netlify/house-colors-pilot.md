@@ -6,7 +6,7 @@ The form is at `/test-colors/` on the `test/house-colors` branch. Configure thes
 | --- | --- |
 | `HOUSE_COLORS_PILOT_ORIGIN` | Exact HTTPS origin of the branch deploy, with no trailing slash |
 | `HOUSE_COLORS_WORKER_SECRET` | A random secret for invoking the background worker |
-| `OPENAI_API_KEY` | OpenAI project key with access to the GPT Image 1.5 image edit endpoint |
+| `OPENAI_API_KEY` | OpenAI project key with access to the GPT Image 2.6 Flare image edit endpoint |
 | `RESEND_API_KEY` | Optional. Resend key authorized to send from the configured sender |
 | `HOUSE_COLORS_FROM` | Optional. Verified Resend sender address, optionally with a display name |
 

@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import sharp from 'sharp';
-import { jobs, pilotEnabled, validId } from '../lib/house-colors.mjs';
+import { emailEnabled, jobs, pilotEnabled, validId } from '../lib/house-colors.mjs';
 import { crestwoodPDF } from '../lib/house-colors-pdf.mjs';
 
 const recipient = 'admin@crestwoodpainting.com';
@@ -77,6 +77,8 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
     const key = id + '/job.json';
     const record = await blobs.getWithMetadata(key, { type: 'json' });
     if (!record || record.data.status === 'sent' || record.data.leaseUntil > Date.now()) return;
+    const canEmail = emailEnabled();
+    if (record.data.status === 'pdf_ready' && !canEmail) return;
     const job = { ...record.data, status: 'processing', leaseUntil: Date.now() + leaseMs };
     delete job.failedStage;
     const claim = await blobs.setJSON(key, job, { onlyIfMatch: record.etag });
@@ -116,6 +118,11 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
         stage = 'PDF composition';
         pdf = await crestwoodPDF(job, rendering);
         await blobs.set(id + '/crestwood-color-ideas.pdf', pdf);
+      }
+      if (!canEmail) {
+        await blobs.setJSON(key, { ...job, status: 'pdf_ready', leaseUntil: 0 });
+        console.info('House colors PDF ready', { id });
+        return;
       }
       stage = 'pilot email';
       const messageId = await send(id, pdf);

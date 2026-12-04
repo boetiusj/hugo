@@ -40,7 +40,7 @@
     <p>Upload an exterior photo and request a free watercolor-style color preview of your home.</p>
     <button type="button" id="hc-open-form">Get my free preview</button>
   </section>
-  <p class="hc-muted hc-foot">Pilot. Use sample contact details and a photo you have permission to share. Crestwood Painting receives the PDF for review.</p>
+  <p class="hc-muted hc-foot">Pilot. Use sample contact details and a photo you have permission to share. Crestwood Painting reviews pilot previews.</p>
   <section id="hc-leads" hidden aria-labelledby="hc-lead-heading">
     <h3 id="hc-lead-heading" tabindex="-1">Demo leads</h3>
     <label>Search by name, address, or email<input id="hc-search" type="search"></label>
@@ -68,6 +68,7 @@
     </form>
     <div id="hc-confirmation" hidden>
       <p>We queued your house color preview for Crestwood Painting to review.</p>
+      <p>Request ID <code id="hc-request-id"></code></p>
       <button type="button" id="hc-upgrade" class="hc-link">Want more options? $12 gets 3 multi-color renderings</button>
     </div>
     <div id="hc-checkout" hidden>
@@ -275,6 +276,7 @@
       if (lead.free) saveDemo().then(refreshLeads, () => {});
       else await saveDemo();
       activeLead = lead;
+      if (lead.free) byId('request-id').textContent = id;
       show(action === 'free' ? 'confirmation' : 'checkout');
       if (!lead.free) refreshLeads();
     });

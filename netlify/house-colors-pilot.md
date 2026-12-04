@@ -7,9 +7,9 @@ The form is at `/test-colors/` on the `test/house-colors` branch. Configure thes
 | `HOUSE_COLORS_PILOT_ORIGIN` | Exact HTTPS origin of the branch deploy, with no trailing slash |
 | `HOUSE_COLORS_WORKER_SECRET` | A random secret for invoking the background worker |
 | `OPENAI_API_KEY` | OpenAI project key with access to the GPT Image 1.5 image edit endpoint |
-| `RESEND_API_KEY` | Resend key authorized to send from the configured sender |
-| `HOUSE_COLORS_FROM` | Verified Resend sender address, optionally with a display name |
+| `RESEND_API_KEY` | Optional. Resend key authorized to send from the configured sender |
+| `HOUSE_COLORS_FROM` | Optional. Verified Resend sender address, optionally with a display name |
 
-Hugo serves the form and Netlify runs the functions. The submit function stores the original photo and the selected rotation, lead, and Traditional palette in the `house-colors-pilot` Blob store before invoking the worker. Use the submitted job UUID to find `job.json`, the sketch, the rendering, and the PDF under one prefix. The job record includes the failed stage when a worker attempt fails and the Resend message ID when Resend accepts the PDF. The pilot sends the PDF to `admin@crestwoodpainting.com` for review.
+Hugo serves the form and Netlify runs the functions. The submit function stores the original photo and the selected rotation, lead, and Traditional palette in the `house-colors-pilot` Blob store before invoking the worker. Use the request ID from the form confirmation to find `job.json`, the sketch, the rendering, and the PDF under one prefix in Netlify Blobs. The job record includes the failed stage when a worker attempt fails.
 
-A plain Hugo build serves the page and its photo editor. Testing the live job and delivery requires the Netlify branch deploy and the configured service keys.
+With email settings absent, a completed job shows `pdf_ready` and the PDF is available in Netlify Blobs. When both email settings are configured and the branch is redeployed, submit one fresh sample request to verify delivery. The worker sends the PDF only to `admin@crestwoodpainting.com` and records the Resend message ID. Earlier PDF-only jobs remain in Blobs.

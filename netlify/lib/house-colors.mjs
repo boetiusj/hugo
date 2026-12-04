@@ -5,9 +5,10 @@ export const validId = id => typeof id === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}
 
 export function pilotEnabled(request) {
   return Boolean(process.env.HOUSE_COLORS_WORKER_SECRET && process.env.OPENAI_API_KEY &&
-    process.env.RESEND_API_KEY && process.env.HOUSE_COLORS_FROM &&
     new URL(request.url).origin === process.env.HOUSE_COLORS_PILOT_ORIGIN);
 }
+
+export const emailEnabled = () => Boolean(process.env.RESEND_API_KEY && process.env.HOUSE_COLORS_FROM);
 
 // Sherwin-Williams ColorSnap workbook, SW-XCL-SHERWIN-WILLIAMS-COLORC, 2019-03-13.
 export const traditional = [

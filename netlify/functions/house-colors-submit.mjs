@@ -16,7 +16,9 @@ export function submitHandler({ store = jobs, dispatch = fetch } = {}) {
       if (!validId(id)) return response(400, { error: 'Enter a valid request ID.' });
       const job = await store().get(id + '/job.json', { type: 'json' });
       if (!job) return response(404, { error: 'Request not found.' });
-      return response(200, { status: job.status, failedStage: job.failedStage });
+      return response(200, {
+        status: job.status, failedStage: job.failedStage, imageServiceStatus: job.imageServiceStatus
+      });
     }
     if (request.method !== 'POST') return response(405, { error: 'Use POST to submit.' });
     if (request.headers.get('origin') !== url.origin) {

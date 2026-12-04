@@ -31,7 +31,11 @@ async function editImage(source, size, prompt, type = 'image/jpeg') {
     method: 'POST', headers: { authorization: 'Bearer ' + process.env.OPENAI_API_KEY },
     body: data, signal: AbortSignal.timeout(180_000)
   });
-  if (!response.ok) throw new Error('Image service returned ' + response.status);
+  if (!response.ok) {
+    const error = new Error('Image service returned ' + response.status);
+    error.imageServiceStatus = response.status;
+    throw error;
+  }
   const result = (await response.json()).data?.[0]?.b64_json;
   if (!result) throw new Error('Image service did not return an image');
   const output = Buffer.from(result, 'base64');
@@ -81,6 +85,7 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
     if (record.data.status === 'pdf_ready' && !canEmail) return;
     const job = { ...record.data, status: 'processing', leaseUntil: Date.now() + leaseMs };
     delete job.failedStage;
+    delete job.imageServiceStatus;
     const claim = await blobs.setJSON(key, job, { onlyIfMatch: record.etag });
     if (!claim.modified) return;
 
@@ -128,7 +133,10 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
       const messageId = await send(id, pdf);
       await blobs.setJSON(key, { ...job, status: 'sent', leaseUntil: 0, messageId, sentAt: new Date().toISOString() });
     } catch (error) {
-      await blobs.setJSON(key, { ...job, status: 'failed', leaseUntil: 0, failedStage: stage });
+      await blobs.setJSON(key, {
+        ...job, status: 'failed', leaseUntil: 0, failedStage: stage,
+        imageServiceStatus: error.imageServiceStatus
+      });
       console.error('House colors job failed', { id, stage, message: error.message });
       throw error;
     }

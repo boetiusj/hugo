@@ -5,13 +5,21 @@ import { jobs, pilotEnabled, traditional, validId } from '../lib/house-colors.mj
 const maxPhotoBytes = 10_000_000;
 const partSize = 4_000_000;
 const photoFormats = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
-const response = (status, body) => Response.json(body, { status });
+const response = (status, body) => Response.json(body, { status, headers: { 'cache-control': 'no-store' } });
 
 export function submitHandler({ store = jobs, dispatch = fetch } = {}) {
   return async request => {
-    if (request.method !== 'POST') return response(405, { error: 'Use POST to submit.' });
     if (!pilotEnabled(request)) return response(503, { error: 'The house colors pilot is currently unavailable.' });
-    if (request.headers.get('origin') !== new URL(request.url).origin) {
+    const url = new URL(request.url);
+    if (request.method === 'GET') {
+      const id = url.searchParams.get('id');
+      if (!validId(id)) return response(400, { error: 'Enter a valid request ID.' });
+      const job = await store().get(id + '/job.json', { type: 'json' });
+      if (!job) return response(404, { error: 'Request not found.' });
+      return response(200, { status: job.status, failedStage: job.failedStage });
+    }
+    if (request.method !== 'POST') return response(405, { error: 'Use POST to submit.' });
+    if (request.headers.get('origin') !== url.origin) {
       return response(403, { error: 'Open the pilot page to submit.' });
     }
 

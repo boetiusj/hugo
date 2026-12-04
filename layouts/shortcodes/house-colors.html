@@ -1,8 +1,5 @@
 {{- /*
-  House Colors prototype widget (client-side demo only).
-  Usage: {{< house-colors >}}
-  - Leads + photos are stored in the visitor's browser (IndexedDB); nothing is sent to a server.
-  - Checkout and email delivery are simulated.
+  House Colors pilot. Usage: {{< house-colors >}}
   - All CSS is scoped under .hc and all IDs are prefixed hc- so it can't collide with site styles/markup.
 */ -}}
 <style>
@@ -24,7 +21,6 @@
 .hc .hc-bar{display:flex;justify-content:flex-end;margin-bottom:.6rem}
 .hc label{display:block;margin:.7rem 0;font-weight:normal}
 .hc input{font:inherit;border:1px solid #879b8c;border-radius:.35rem;width:100%;padding:.5rem;margin-top:.2rem}
-.hc input[type=checkbox]{width:auto;margin-right:.35rem}
 .hc small,.hc .hc-muted{color:#42574a}
 .hc #hc-error{color:#9a2525}
 .hc #hc-error:empty{display:none}
@@ -33,6 +29,8 @@
 .hc article img{display:block;max-width:min(100%,16rem);max-height:12rem;margin:.5rem 0;border-radius:.35rem}
 .hc article p{margin:.35rem 0}
 .hc .hc-foot{margin-top:1rem}
+.hc .hc-photo{margin:.8rem 0}
+.hc .hc-photo canvas{display:block;max-width:100%;max-height:16rem;width:auto;height:auto;margin-bottom:.5rem}
 </style>
 
 <div class="hc" data-shortcode="house-colors">
@@ -42,7 +40,7 @@
     <p>Upload an exterior photo and request a free watercolor-style color preview of your home.</p>
     <button type="button" id="hc-open-form">Get my free preview</button>
   </section>
-  <p class="hc-muted hc-foot">Prototype. Use sample details. Requests and photos stay in this browser, and checkout and email delivery are simulated.</p>
+  <p class="hc-muted hc-foot">Pilot. Use sample contact details and a photo you have permission to share. Crestwood Painting receives the PDF for review.</p>
   <section id="hc-leads" hidden aria-labelledby="hc-lead-heading">
     <h3 id="hc-lead-heading" tabindex="-1">Demo leads</h3>
     <label>Search by name, address, or email<input id="hc-search" type="search"></label>
@@ -60,12 +58,16 @@
       <label>Email<input name="email" type="email" autocomplete="email" required maxlength="254"></label>
       <label>House photo<input name="photo" type="file" accept="image/jpeg,image/png,image/webp" required></label>
       <small>Upload one JPEG, PNG, or WebP exterior photo, up to 10 MB.</small>
-      <label><input name="optIn" type="checkbox">Email me painting tips and offers from Crestwood Painting.</label>
+      <div class="hc-photo" id="hc-photo-tools" hidden>
+        <canvas id="hc-preview" role="img" aria-label="House photo preview"></canvas>
+        <button type="button" class="hc-quiet" id="hc-rotate-left">Rotate left</button>
+        <button type="button" class="hc-quiet" id="hc-rotate-right">Rotate right</button>
+      </div>
       <button name="action" value="free">Submit</button><br>
       <button class="hc-link" name="action" value="paid">Want more options? $12 gets 3 multi-color renderings</button>
     </form>
     <div id="hc-confirmation" hidden>
-      <p>We saved your demo request with your house photo.</p>
+      <p>We queued your house color preview for Crestwood Painting to review.</p>
       <button type="button" id="hc-upgrade" class="hc-link">Want more options? $12 gets 3 multi-color renderings</button>
     </div>
     <div id="hc-checkout" hidden>
@@ -89,7 +91,7 @@
   const leadStatus = byId('lead-status');
   const titles = {
     intake: 'Free house color preview',
-    confirmation: 'Your custom sketch will be delivered pronto-fast!',
+    confirmation: 'Request received',
     checkout: 'Three color renderings · $12',
     paid: 'Demo payment confirmed'
   };
@@ -98,6 +100,98 @@
   let photoUrls = [];
   let viewVersion = 0;
   let busy = false;
+  let submissionId;
+  let bitmap;
+  let turns = 0;
+  let photoVersion = 0;
+  const photoInput = intake.elements.namedItem('photo');
+  const preview = byId('preview');
+
+  function resetPhoto() {
+    photoVersion++;
+    bitmap?.close();
+    bitmap = undefined;
+    turns = 0;
+    byId('photo-tools').hidden = true;
+    preview.width = preview.height = 1;
+    photoInput.setCustomValidity('');
+  }
+
+  function drawPreview() {
+    if (!bitmap) return;
+    const {width, height} = bitmap;
+    preview.width = turns % 2 ? height : width;
+    preview.height = turns % 2 ? width : height;
+    const context = preview.getContext('2d');
+    context.fillStyle = '#fff';
+    context.fillRect(0, 0, preview.width, preview.height);
+    context.translate(preview.width / 2, preview.height / 2);
+    context.rotate(turns * Math.PI / 2);
+    context.drawImage(bitmap, -width / 2, -height / 2, width, height);
+  }
+
+  intake.addEventListener('input', () => { submissionId = undefined; });
+  photoInput.onchange = async () => {
+    resetPhoto();
+    const version = photoVersion;
+    const file = photoInput.files[0];
+    if (!file) return;
+    byId('error').textContent = '';
+    photoInput.setCustomValidity('Wait for the photo preview to load.');
+    try {
+      if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type) || !file.size || file.size > 10000000) {
+        throw new TypeError('Choose a JPEG, PNG, or WebP photo up to 10 MB.');
+      }
+      const decoded = await createImageBitmap(file);
+      if (version !== photoVersion) {
+        decoded.close();
+        return;
+      }
+      bitmap = decoded;
+      drawPreview();
+      byId('photo-tools').hidden = false;
+      photoInput.setCustomValidity('');
+    } catch (error) {
+      if (version !== photoVersion) return;
+      const message = error instanceof TypeError ? error.message : 'This photo could not be opened. Try another image.';
+      photoInput.setCustomValidity(message);
+      byId('error').textContent = message;
+    }
+  };
+  function rotate(step) {
+    submissionId = undefined;
+    turns = (turns + step + 4) % 4;
+    drawPreview();
+  }
+  byId('rotate-left').onclick = () => rotate(-1);
+  byId('rotate-right').onclick = () => rotate(1);
+
+  async function postPhoto(fields, status) {
+    const response = await fetch('/.netlify/functions/house-colors-submit', { method: 'POST', body: fields });
+    const data = await response.json().catch(() => ({}));
+    if (response.status !== status || data.id !== fields.get('id')) {
+      throw new TypeError(data.error || 'The pilot service is unavailable. Please try again.');
+    }
+  }
+
+  async function submitPhoto(fields, photo, id) {
+    // Keep each request below Netlify's binary upload limit.
+    const partSize = 4000000;
+    let part = 0;
+    let offset = 0;
+    for (; offset + partSize < photo.size; offset += partSize) {
+      const chunk = new FormData();
+      chunk.set('id', id);
+      chunk.set('part', String(part++));
+      chunk.set('photo', photo.slice(offset, offset + partSize, photo.type), photo.name);
+      await postPhoto(chunk, 200);
+    }
+    fields.set('id', id);
+    fields.set('rotation', String(turns));
+    fields.set('parts', String(part));
+    fields.set('photo', photo.slice(offset, photo.size, photo.type), photo.name);
+    await postPhoto(fields, 202);
+  }
 
   function db() {
     database ??= new Promise((resolve, reject) => {
@@ -131,22 +225,28 @@
     if (busy) return;
     busy = true;
     const buttons = [...widget.querySelectorAll('button')];
+    const inputs = [...intake.querySelectorAll('input, select')];
     buttons.forEach(button => { button.disabled = true; });
     byId('error').textContent = '';
     try {
-      await action();
+      const work = action();
+      inputs.forEach(input => { input.disabled = true; });
+      await work;
     } catch (error) {
       byId('error').textContent = error instanceof TypeError
         ? error.message : 'Could not save the demo request. Check browser storage and try again.';
     } finally {
       busy = false;
       buttons.forEach(button => { button.disabled = false; });
+      inputs.forEach(input => { input.disabled = false; });
     }
   }
 
   byId('open-form').onclick = () => {
     activeLead = undefined;
     intake.reset();
+    resetPhoto();
+    submissionId = undefined;
     show('intake');
     widget.showModal();
   };
@@ -158,28 +258,25 @@
     const action = event.submitter?.value ?? 'free';
     runAction(async () => {
       const fields = new FormData(intake);
-      const photo = fields.get('photo');
       const name = fields.get('name').trim();
       const address = fields.get('address').trim();
       if (!name || !address) throw new TypeError('Enter your name and property address.');
-      if (!['image/jpeg', 'image/png', 'image/webp'].includes(photo.type) || !photo.size || photo.size > 10000000) {
-        throw new TypeError('Choose a JPEG, PNG, or WebP photo up to 10 MB.');
-      }
-      try {
-        const bitmap = await createImageBitmap(photo);
-        bitmap.close();
-      } catch {
-        throw new TypeError('This photo could not be opened. Try another image.');
-      }
+      if (!bitmap) throw new TypeError('Choose a photo and wait for the preview.');
+      submissionId ??= crypto.randomUUID();
+      const id = submissionId;
+      const photo = fields.get('photo');
+      if (action === 'free') await submitPhoto(fields, photo, id);
       const lead = {
-        id: crypto.randomUUID(), name, address, email: fields.get('email').trim(),
-        photo, optIn: fields.has('optIn'), created: new Date().toISOString(),
+        id, name, address, email: fields.get('email').trim(),
+        photo, rotation: turns, created: new Date().toISOString(),
         free: action === 'free', payment: ''
       };
-      await leadStore('readwrite', store => store.add(lead));
+      const saveDemo = () => leadStore('readwrite', store => store.put(lead));
+      if (lead.free) saveDemo().then(refreshLeads, () => {});
+      else await saveDemo();
       activeLead = lead;
       show(action === 'free' ? 'confirmation' : 'checkout');
-      refreshLeads();
+      if (!lead.free) refreshLeads();
     });
   };
   byId('upgrade').onclick = () => show('checkout');
@@ -224,7 +321,6 @@
         name.textContent = lead.name;
         card.append(name);
         const details = [lead.address, lead.email, describe(lead),
-          'Marketing opt-in ' + (lead.optIn ? 'selected' : 'omitted'),
           new Date(lead.created).toLocaleString()];
         for (const value of details) {
           const line = document.createElement('p');
@@ -234,6 +330,7 @@
         const image = document.createElement('img');
         image.alt = 'Uploaded house photo';
         image.loading = 'lazy';
+        image.style.rotate = (lead.rotation ?? 0) * 90 + 'deg';
         image.src = URL.createObjectURL(lead.photo);
         photoUrls.push(image.src);
         card.append(image);
@@ -266,7 +363,7 @@
       const leads = await leadStore('readonly', store => store.getAll());
       const rows = [['Name', 'Address', 'Email', 'Created', 'Free request', 'Demo payment', 'Marketing opt-in']];
       for (const lead of leads) {
-        rows.push([lead.name, lead.address, lead.email, lead.created, lead.free, lead.payment, lead.optIn]);
+        rows.push([lead.name, lead.address, lead.email, lead.created, lead.free, lead.payment, lead.optIn ?? '']);
       }
       const csv = rows.map(row => row.map(csvCell).join(',')).join('\r\n');
       const url = URL.createObjectURL(new Blob([csv], {type: 'text/csv;charset=utf-8'}));

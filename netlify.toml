@@ -65,3 +65,6 @@ HUGO_ENABLEGITINFO = "true"
   [headers.values]
   Cache-Control = "public, max-age=0, must-revalidate"
 
+
+[functions]
+  external_node_modules = ["sharp"]

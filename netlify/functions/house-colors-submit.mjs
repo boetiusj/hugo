@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import sharp from 'sharp';
-import { jobs, pilotEnabled, traditional, validId } from '../lib/house-colors.mjs';
+import { jobs, pilotEnabled, validId } from '../lib/house-colors.mjs';
 
 const maxPhotoBytes = 10_000_000;
 const partSize = 4_000_000;
@@ -84,7 +84,7 @@ export function submitHandler({ store = jobs, dispatch = fetch } = {}) {
       const key = id + '/job.json';
       const created = await blobs.setJSON(key, {
         id, status: 'queued', created: new Date().toISOString(), inputHash,
-        lead, photo: { type: photo.type, rotation: Number(rotation) }, option: 'Traditional', assignments: traditional
+        lead, photo: { type: photo.type, rotation: Number(rotation) }, option: 'Traditional'
       }, { onlyIfNew: true });
       if (!created.modified) {
         const existing = await blobs.get(key, { type: 'json' });

@@ -34,6 +34,9 @@ async function editImage(source, size, prompt, type = 'image/jpeg') {
   if (!response.ok) {
     const error = new Error('Image service returned ' + response.status);
     error.imageServiceStatus = response.status;
+    const details = await response.json().catch(() => null);
+    const code = details?.error?.code;
+    if (typeof code === 'string' && /^[a-z_]{1,64}$/.test(code)) error.imageServiceCode = code;
     throw error;
   }
   const result = (await response.json()).data?.[0]?.b64_json;
@@ -86,6 +89,7 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
     const job = { ...record.data, status: 'processing', leaseUntil: Date.now() + leaseMs };
     delete job.failedStage;
     delete job.imageServiceStatus;
+    delete job.imageServiceCode;
     const claim = await blobs.setJSON(key, job, { onlyIfMatch: record.etag });
     if (!claim.modified) return;
 
@@ -135,7 +139,7 @@ export function workerHandler({ store = jobs, edit = editImage, send = emailPDF 
     } catch (error) {
       await blobs.setJSON(key, {
         ...job, status: 'failed', leaseUntil: 0, failedStage: stage,
-        imageServiceStatus: error.imageServiceStatus
+        imageServiceStatus: error.imageServiceStatus, imageServiceCode: error.imageServiceCode
       });
       console.error('House colors job failed', { id, stage, message: error.message });
       throw error;

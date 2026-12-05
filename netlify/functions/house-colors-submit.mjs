@@ -17,7 +17,8 @@ export function submitHandler({ store = jobs, dispatch = fetch } = {}) {
       const job = await store().get(id + '/job.json', { type: 'json' });
       if (!job) return response(404, { error: 'Request not found.' });
       return response(200, {
-        status: job.status, failedStage: job.failedStage, imageServiceStatus: job.imageServiceStatus
+        status: job.status, failedStage: job.failedStage,
+        imageServiceStatus: job.imageServiceStatus, imageServiceCode: job.imageServiceCode
       });
     }
     if (request.method !== 'POST') return response(405, { error: 'Use POST to submit.' });
